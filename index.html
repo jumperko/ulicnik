@@ -233,7 +233,7 @@ const unpack = flat => { const pts = []; let a = 0, b = 0; for (let i = 0; i < f
 function addWays(list) {
   for (const [wid, name, type, flat] of list) if (!ways.has(wid)) {
     const pts = unpack(flat);
-    ways.set(wid, { name, type, pts, road: !PATHS.split('|').includes(type) });
+    ways.set(wid, { name, type, pts, flat, road: !PATHS.split('|').includes(type) });
   }
   for (const s of segs) s.line.remove();
   const old = picked;
@@ -285,20 +285,32 @@ async function loadStreets() {
    Na percentá treba celú ulicu, nielen jej kus v okolí, preto sa sťahuje podľa názvu zvlášť. */
 const SKEY = 'ulicnik.streets', SAME = 3000;   // m – rovnaký názov ďalej než toto je iná ulica
 let streets = read(SKEY).filter(s => Date.now() - s.t < CACHE_DAYS * 864e5), asked = 0;
-const findStreet = (name, at) => streets.find(s => s.name === name && dist(s.at, at) < SAME);
+function findStreet(name, at) {
+  const hit = streets.find(s => s.name === name && dist(s.at, at) < SAME);
+  if (hit) return hit;
+  // Ak sú všetky konce ulice vnútri stiahnutého okolia, mám ju celú a netreba sa pýtať servera.
+  const mine = [...ways.values()].filter(w => w.name === name && dist(w.pts[0], at) < SAME), id = p => p[0] + ',' + p[1];
+  if (!mine.length) return;
+  const used = cells.filter(c => c.used), n = new Map();
+  for (const w of mine) for (const p of w.pts) n.set(id(p), (n.get(id(p)) || 0) + 1);
+  const known = p => n.get(id(p)) > 1 || used.some(c => dist(c.at, p) < LOAD_R - 5);
+  if (!mine.every(w => known(w.pts[0]) && known(w.pts.at(-1)))) return;
+  const st = { name, at, t: Date.now(), lines: mine.map(w => w.flat) };
+  streets.push(st); write(SKEY, streets.map(({ n, res, ...x }) => x));
+  return st;
+}
 async function loadWhole(list) {   // [{name, at}], všetky naraz jedným dopytom
   list = list.filter(x => x.name && !findStreet(x.name, x.at)).slice(0, 15);
-  if (!list.length || Date.now() - asked < 5000) return;
+  if (!list.length || Date.now() - asked < 30000) return;
   asked = Date.now();
   const q = '[out:json][timeout:20];(' + list.map(x => `way[highway~"^(${ROADS}|${PATHS})$"][name="${x.name.replace(/[\\"]/g, '\\$&')}"]${NOT}(around:${SAME},${x.at.map(c => c.toFixed(3))});`).join('') + ');out tags geom qt;';
   const j = await overpass(q);
-  asked = 0;
   if (!j) return;
   for (const x of list) {
     const lines = j.elements.filter(e => e.tags.name === x.name && e.geometry?.length > 1 && dist([e.geometry[0].lat, e.geometry[0].lon], x.at) < SAME * 2).map(e => pack(e)[3]);
     if (lines.length) streets.push({ name: x.name, at: x.at, t: Date.now(), lines });
   }
-  write(SKEY, streets);
+  write(SKEY, streets.map(({ n, res, ...x }) => x));
 }
 function progress(name, at) {      // {p, have, all} alebo null, kým nemám celú ulicu
   const st = findStreet(name, at);
@@ -318,7 +330,7 @@ const metres = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' 
 function plate(name, cls) {
   const d = document.createElement('div'); d.className = 'plate ' + cls; d.textContent = name;
   // Na tabuli býva „ULICA“, v mape často nie. Dopĺňam ju len k menám typu Dlhá, Mamateyova, Tolstého.
-  if (/(á|ova|[ée]ho)$/i.test(name) && !/ulica|námestie|nábrežie|cesta|trieda|most|sad/i.test(name)) { const u = document.createElement('small'); u.textContent = 'ulica'; d.append(u); }
+  if (/(á|[ée]ho)$|^\S+a$/i.test(name) && !/ulica|námestie|nábrežie|cesta|trieda|most|sad/i.test(name)) { const u = document.createElement('small'); u.textContent = 'ulica'; d.append(u); }
   return d;
 }
 function makeSign(name, p) {
@@ -380,10 +392,12 @@ function render() {
     : near.length && near[0].d < LOAD_R ? `Najbližšie: ${label(near[0].s)}, ${Math.round(near[0].d)} m. Treba byť do ${Math.round(reach())} m.`
     : 'V okolí nie je v mape žiadna ulica ani chodník.';
   const seen = new Set(cur ? [label(cur.s)] : []);
-  $('others').replaceChildren(...(good ? here : []).filter(x => !x.s.done && !seen.has(label(x.s)) && seen.add(label(x.s))).slice(0, 3).map(x => {
+  const rest = (good ? here : []).filter(x => !x.s.done && !seen.has(label(x.s)) && seen.add(label(x.s))).slice(0, 3);
+  const osig = rest.map(x => label(x.s) + x.s.mid).join('|');   // tlačidlá nemeniť pod prstom
+  if ($('others').dataset.sig !== osig) { $('others').dataset.sig = osig; $('others').replaceChildren(...rest.map(x => {
     const b = document.createElement('button'); b.textContent = label(x.s);
     b.onclick = () => { picked = x.s; fresh = null; render(); }; return b;
-  }));
+  })); }
   document.body.style.setProperty('--sheet', $('sheet').offsetHeight + 'px');
 }
 
@@ -432,7 +446,7 @@ function drawAlbum() {
     const a = document.createElement('span'), b = document.createElement('b');
     st.className = 'stat';
     a.textContent = plural(g.n) + (pr ? ` · ${metres(pr.have)} z ${metres(pr.all)}` : '');
-    b.textContent = pr ? pr.p + ' %' : 'zisťujem %';
+    b.textContent = pr ? pr.p + ' %' : 'čakám na mapu';
     st.append(a, b); box.append(makeSign(g.name, pr ? pr.p : 0), st); return box;
   }));
   const p = visits.filter(v => !v.name);
@@ -445,7 +459,6 @@ $('count').onclick = async () => {
   const miss = groups().filter(g => !findStreet(g.name, g.at));
   if (!miss.length) return;
   await loadWhole(miss); drawAlbum();
-  for (const b of document.querySelectorAll('#signs b')) if (b.textContent === 'zisťujem %') b.textContent = '% neskôr';
 };
 $('close').onclick = () => { $('album').hidden = true; $('count').focus(); };
 
@@ -476,7 +489,10 @@ function refreshGps() {            // watchPosition pri státí často nič nepo
     p => { asking = false; moveTo(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp); },
     () => { asking = false; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
-setInterval(() => { if (!pos) return; if (TEST) pos.t = Date.now(); else if (!document.hidden) refreshGps(); loadStreets(); render(); }, 5000);
+setInterval(() => { if (!pos) return; if (TEST) pos.t = Date.now(); else if (!document.hidden) refreshGps(); loadStreets(); render();
+  const miss = document.hidden ? [] : groups().filter(g => !findStreet(g.name, g.at));   // percentá doťahujem na pozadí
+  if (miss.length && !loading) loadWhole(miss).then(() => { render(); if (!$('album').hidden) drawAlbum(); });
+}, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) startGps(); });
 if (TEST) $('go').textContent = 'Testovať bez GPS';
 render();
