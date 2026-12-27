@@ -1,0 +1,13 @@
+name: Nahlad
+on: {push: {branches: [nahlad], paths: ['tmp/shot.py','nova/**']}}
+permissions: {contents: write}
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --break-system-packages playwright && playwright install --with-deps chromium
+      - run: (python3 -m http.server 8000 >/dev/null 2>&1 &) ; sleep 2; python3 tmp/shot.py 2>&1 | tee tmp/log.txt
+      - if: always()
+        run: git config user.name x && git config user.email x@users.noreply.github.com && git add tmp && git commit -qm snimky && git push
