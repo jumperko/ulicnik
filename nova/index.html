@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Uličník</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&family=Barlow+Condensed:wght@600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css" integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin="anonymous">
+<style>
+:root{--blue:#12408f;--deep:#0b2a61;--sun:#ffc21a;--ink:#14213a;--paper:#fff;--mute:#55617a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:500 17px/1.4 "Barlow Semi Condensed",system-ui,sans-serif;color:var(--ink);background:#dfe3ea;overflow:hidden}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:48px;border-radius:10px}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+[hidden]{display:none!important}
+#map{position:fixed;inset:0}
+#map.maplibregl-map{font:inherit}
+.maplibregl-ctrl-bottom-left{bottom:calc(var(--sheet,150px) - 4px)}
+.maplibregl-ctrl-attrib{font-size:12px}
+#me{width:22px;height:22px;border-radius:50%;background:#1d63ed;border:4px solid #fff;box-shadow:0 2px 8px #0b2a6180}
+#me::before{content:"";position:absolute;inset:-4px;border-radius:50%;background:#1d63ed;opacity:.35;z-index:-1;animation:beat 2.2s ease-out infinite}
+@keyframes beat{to{transform:scale(2.6);opacity:0}}
+
+#top{position:fixed;z-index:1000;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+#top>*{pointer-events:auto;box-shadow:0 3px 12px #0b2a6133;border-radius:24px}
+#count{background:var(--blue);color:#fff;padding:0 16px;font-weight:700}
+#gps{background:var(--paper);padding:0 14px;display:flex;align-items:center;gap:8px;min-height:48px}
+#gps::before{content:"";width:11px;height:11px;border-radius:50%;background:#b8bfcc}
+#gps.ok::before{background:#1c8f4d}#gps.bad::before{background:#d4351c}
+#center{position:fixed;z-index:1000;right:12px;bottom:calc(var(--sheet,170px) + 14px);background:var(--paper);padding:0 16px;border-radius:24px;box-shadow:0 3px 12px #0b2a6133}
+
+#sheet{position:fixed;z-index:1000;left:0;right:0;bottom:0;background:var(--paper);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0b2a6133}
+#sheet>div{max-width:560px;margin:auto}
+#msg{margin:8px 0 0;color:var(--mute)}
+/* Tabuľa podľa skutočných bratislavských: biely smalt, modré verzálky, červený rámik s vykrojenými rohmi */
+.sign{position:relative;display:grid;border-radius:4px;box-shadow:0 2px 6px #0b2a6140}
+.plate{grid-area:1/1;display:grid;place-content:center;min-height:96px;padding:17px 22px;text-align:center;border-radius:4px;color:#1f2a7c;background:radial-gradient(circle at 7px 7px,#6b6258 2px,#0000 2.6px),radial-gradient(circle at calc(100% - 7px) 7px,#6b6258 2px,#0000 2.6px),radial-gradient(circle at 7px calc(100% - 7px),#6b6258 2px,#0000 2.6px),radial-gradient(circle at calc(100% - 7px) calc(100% - 7px),#6b6258 2px,#0000 2.6px),linear-gradient(165deg,#fff,#f3f1ea 60%,#e6e3da);font:600 32px/1.05 "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.05em;overflow-wrap:anywhere;position:relative}
+.plate::after{content:"";position:absolute;inset:8px;border:16px solid #0000;border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cpath d='M12 1.5H48A10.5 10.5 0 0 0 58.5 12V48A10.5 10.5 0 0 0 48 58.5H12A10.5 10.5 0 0 0 1.5 48V12A10.5 10.5 0 0 0 12 1.5Z' fill='none' stroke='%23a8202a' stroke-width='3'/%3E%3C/svg%3E") 16}
+.plate small{display:block;font-size:22px;letter-spacing:.2em;margin:4px -.2em 0 0}
+.plate.empty{filter:grayscale(1) brightness(.86);opacity:.5}
+.plate.full-part{clip-path:inset(0 calc(100% - var(--p,0%)) 0 0);transition:clip-path .8s ease-out}
+#sheet .plate{min-height:84px;padding:14px 22px;font-size:29px}#sheet .plate small{font-size:20px}
+.plain{display:flex;align-items:center;gap:12px;font-weight:700;font-size:21px;line-height:1.2}
+.plain::before{content:"";flex:none;width:34px;height:12px;border-radius:6px;background:#8d96aa}.plain.done::before{background:#17a34a}
+#cta{display:grid;gap:10px;margin-top:10px}
+#cta button{background:var(--sun);color:var(--ink);font-weight:700;font-size:19px;padding:10px 16px}
+#others{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#others button{background:#e8edf6;padding:0 14px}
+.stat{display:flex;justify-content:space-between;gap:12px;margin:6px 2px 0;font-size:16px;color:var(--mute)}
+.stat b{color:var(--ink);font-size:19px}
+.pop{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{0%{transform:scale(.8) rotate(-3deg)}100%{transform:none}}
+
+.full{position:fixed;inset:0;z-index:2000;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+.full>div{max-width:520px;margin:auto}
+#intro{background:var(--blue);color:#fff;display:grid;align-items:center}
+#intro h1{font-size:50px;line-height:1.05;text-align:center;margin:0 0 22px;padding:26px 10px;border:4px solid #fff;border-radius:14px}
+#intro p{font-size:19px;margin:0 0 14px}
+#intro .fine{font-size:15px;color:#d5e0f6}
+#go{width:100%;background:var(--sun);color:var(--ink);font-weight:700;font-size:20px;margin:8px 0 18px}
+#err{background:#fff;color:#9c1f0c;border-radius:10px;padding:12px 14px}
+#album{background:#dfe3ea}
+#album header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+#album h2{margin:0;font-size:30px}
+#album header button{background:var(--paper);padding:0 18px}
+#signs{display:grid;gap:20px}
+#paths{margin:22px 0 0;background:var(--paper);border-radius:10px;padding:14px 16px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top"><button id="count">0 úsekov</button><div id="gps" role="status">Čakám na GPS</div></div>
+<button id="center" hidden>Kde som</button>
+<section id="sheet"><div>
+  <div id="sign" hidden></div>
+  <p id="msg">Hľadám tvoju polohu…</p>
+  <div id="cta" hidden><button id="check">Začekovať úsek</button></div>
+  <div id="others"></div>
+</div></section>
+
+<div id="album" class="full" hidden><div>
+  <header><h2>Moje ulice</h2><button id="close">Zavrieť</button></header>
+  <div id="signs"></div>
+  <p id="paths" hidden></p>
+</div></div>
+
+<div id="intro" class="full"><div>
+  <h1>Uličník</h1>
+  <p>Choď von a zbieraj ulice po križovatku a chodníky, kde si ešte nebol. Čekovať sa dá, len keď tam naozaj stojíš.</p>
+  <button id="go">Zapnúť GPS a hrať</button>
+  <p id="err" hidden></p>
+  <p class="fine">Funguje len v Bratislave. Tvoja poloha ostáva v telefóne, mapa sa sťahuje z OpenFreeMap. Začekované úseky sú uložené len v tomto prehliadači.</p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js" integrity="sha384-/L1njH4bbgNt9Uk3HwJ272N9fxJzRBQCxhtwGkZiqgl+Nxpq2ETUNZhNMNV1RgyW" crossorigin="anonymous"></script>
+<script>
+{
+/* ===== Nastavenia hry ===== */
+const REACH = 30;          // m – ako blízko úseku musím stáť pri dokonalej GPS
+const ACC_BONUS = 40;      // m – najviac o toľko sa limit predĺži podľa nepresnosti GPS
+const MAX_ACC = 100;       // m – horšia presnosť GPS = čekovať sa nedá
+const MAX_AGE = 120000;    // ms – staršia poloha neplatí
+const REFRESH = 15000;     // ms – keď stojím a GPS mlčí, vypýtam si polohu znova
+const DATA = '../data/';      // mapa úsekov, vyrába ju tools/mapa.py
+const DY = .01, DX = .015; // veľkosť dlaždice, rovnaká ako v tools/mapa.py
+const MIN_ZOOM = 14.5;     // od tohto priblíženia vidno nezačekované úseky
+
+/* ?test=1 : polohu určuje ťuknutie do mapy, postup sa ukladá zvlášť. &at=48.14,17.11 nastaví stred. */
+const query = new URLSearchParams(location.search), TEST = query.get('test') === '1';
+const KEY = TEST ? 'ulicnik.test.visits' : 'ulicnik.visits';
+const KIND = { footway: 'Chodník', path: 'Cestička', steps: 'Schody', cycleway: 'Cyklochodník', pedestrian: 'Pešia zóna' };
+
+const $ = id => document.getElementById(id);
+const read = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const plural = n => n + (n === 1 ? ' úsek' : n > 1 && n < 5 ? ' úseky' : ' úsekov');
+const metres = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m) + ' m';
+for (const k of ['ulicnik.cells', 'ulicnik.cells2', 'ulicnik.streets']) try { localStorage.removeItem(k); } catch { }
+
+let visits = read(KEY);            // {name, label, len, lat, lon, t, lines}; najstaršie záznamy nemajú lines
+const segs = new Map();            // id -> {id, name, type, road, near, pts, len, mid, probe, done}
+let index = null, pos = null, picked = null, fresh = null, target = null, follow = true, ready = false;
+
+/* ===== Geometria ===== */
+const M = 111320;
+const dist = (a, b) => Math.hypot((a[0] - b[0]) * M, (a[1] - b[1]) * M * Math.cos(a[0] * Math.PI / 180));
+function distLine(p, pts) {        // vzdialenosť bodu od lomenej čiary v metroch
+  const k = M * Math.cos(p[0] * Math.PI / 180);
+  let ax = (pts[0][1] - p[1]) * k, ay = (pts[0][0] - p[0]) * M, best = Math.hypot(ax, ay);
+  for (let i = 1; i < pts.length; i++) {
+    const bx = (pts[i][1] - p[1]) * k, by = (pts[i][0] - p[0]) * M, dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    ax = bx; ay = by;
+  }
+  return best;
+}
+const lineLen = pts => pts.reduce((l, p, i) => i ? l + dist(pts[i - 1], p) : 0, 0);
+function pointAt(pts, x) {         // bod vo vzdialenosti x od začiatku čiary
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], d = dist(a, b);
+    if (d && x <= d) return [a[0] + (b[0] - a[0]) * x / d, a[1] + (b[1] - a[1]) * x / d];
+    x -= d;
+  }
+  return pts.at(-1);
+}
+/* Úsek je hotový, keď celý leží na niečom už začekovanom (prežije aj drobné zmeny v mape). */
+const isDone = s => visits.some(v => v.name === s.name && dist([v.lat, v.lon], s.mid) < 1000 && (v.lines
+  ? v.lines.some(l => s.probe.every(p => distLine(p, l) < 3))
+  : distLine([v.lat, v.lon], s.pts) < 35));
+
+/* ===== Mapa ===== */
+if (!window.maplibregl) { $('err').hidden = false; $('err').textContent = 'Mapová knižnica sa nenačítala. Skontroluj internet a obnov stránku.'; $('go').disabled = true; throw new Error('MapLibre'); }
+const zoomed = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
+const SRC = { source: 'omt' }, cls = (...c) => ['match', ['get', 'class'], c, true, false];
+const LINE = { 'line-cap': 'round', 'line-join': 'round' };
+const road = (id, c, w, color, edge) => [
+  { id: id + '-edge', type: 'line', ...SRC, 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'LineString'], cls(...c)], layout: LINE, paint: { 'line-color': edge, 'line-width': zoomed(12, w * .12 + .6, 16, w + 2, 19, w * 4 + 3) } },
+  { id, type: 'line', ...SRC, 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'LineString'], cls(...c)], layout: LINE, paint: { 'line-color': color, 'line-width': zoomed(12, w * .12, 16, w, 19, w * 4) } }];
+const fill = (id, layer, c, color, opacity = 1) => ({ id, type: 'fill', ...SRC, 'source-layer': layer, ...(c && { filter: cls(...c) }), paint: { 'fill-color': color, 'fill-opacity': opacity, 'fill-antialias': false } });
+const NAME = ['coalesce', ['get', 'name:sk'], ['get', 'name']];
+const st = (k, yes, no) => ['case', ['boolean', ['feature-state', k], false], yes, no];
+const segWidth = k => ['interpolate', ['exponential', 1.5], ['zoom'],
+  14.5, ['case', ['get', 'road'], 2.4 + k, 1.2 + k], 16.5, st('near', ['case', ['get', 'road'], 7 + k, 4.5 + k], ['case', ['get', 'road'], 4.5 + k, 2.2 + k]),
+  19, st('near', ['case', ['get', 'road'], 17 + k, 11 + k], ['case', ['get', 'road'], 12 + k, 7 + k])];
+const doneWidth = k => zoomed(10, 2 + k, 14.5, ['case', ['get', 'road'], 4.5 + k, 2.6 + k], 16.5, ['case', ['get', 'road'], 8.5 + k, 5 + k], 19, ['case', ['get', 'road'], 20 + k, 12 + k]);
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const style = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, segs: { type: 'geojson', data: EMPTY, tolerance: .2 }, done: { type: 'geojson', data: EMPTY, tolerance: .2 }, sel: { type: 'geojson', data: EMPTY }, acc: { type: 'geojson', data: EMPTY } },
+  layers: [
+    { id: 'land', type: 'background', paint: { 'background-color': '#f1f1ec' } },
+    fill('green', 'landcover', ['grass', 'farmland'], '#dcecc9'), fill('wood', 'landcover', ['wood'], '#c6e0b4'), fill('sand', 'landcover', ['sand', 'rock'], '#f1e6c8'),
+    fill('play', 'landuse', ['pitch', 'playground', 'track', 'stadium'], '#bfe3c0'), fill('school', 'landuse', ['school', 'kindergarten', 'university', 'college', 'hospital'], '#f6ead2'), fill('grave', 'landuse', ['cemetery'], '#d3e3c8'),
+    { id: 'river', type: 'line', ...SRC, 'source-layer': 'waterway', layout: LINE, paint: { 'line-color': '#97cdf0', 'line-width': zoomed(12, 1, 18, 7) } },
+    fill('water', 'water', null, '#97cdf0'),
+    { id: 'square', type: 'fill', ...SRC, 'source-layer': 'transportation', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#faf8f3' } },
+    { id: 'shade', type: 'fill', ...SRC, 'source-layer': 'building', minzoom: 14.5, paint: { 'fill-color': '#b9b6b4', 'fill-opacity': .55, 'fill-translate': [2, 3] } },
+    { id: 'house', type: 'fill', ...SRC, 'source-layer': 'building', minzoom: 13.5, paint: { 'fill-color': '#e5dfd8', 'fill-outline-color': '#cfc8c0' } },
+    ...road('service', ['service', 'track', 'busway', 'raceway'], 4, '#fbfbf9', '#e0ddd8'),
+    ...road('minor', ['minor'], 9, '#ffffff', '#d5d1cb'),
+    ...road('main', ['primary', 'secondary', 'tertiary'], 13, '#fff6dc', '#dfcf9f'),
+    ...road('fast', ['motorway', 'trunk'], 15, '#ffe3a6', '#e0b85e'),
+    { id: 'rail', type: 'line', ...SRC, 'source-layer': 'transportation', filter: cls('rail', 'transit'), paint: { 'line-color': '#b7b6c0', 'line-width': zoomed(13, .8, 18, 3) } },
+    { id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1d63ed', 'fill-opacity': .1 } },
+    { id: 'seg', type: 'line', source: 'segs', minzoom: MIN_ZOOM, layout: LINE, paint: { 'line-color': st('near', '#5b6782', '#9aa3b5'), 'line-width': segWidth(0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.3, st('done', 0, 1)] } },
+    { id: 'done-edge', type: 'line', source: 'done', layout: LINE, paint: { 'line-color': '#ffffff', 'line-width': doneWidth(3) } },
+    { id: 'done', type: 'line', source: 'done', layout: LINE, paint: { 'line-color': '#17a34a', 'line-width': doneWidth(0) } },
+    { id: 'sel-edge', type: 'line', source: 'sel', layout: LINE, paint: { 'line-color': '#ffc21a', 'line-width': doneWidth(8) } },
+    { id: 'sel', type: 'line', source: 'sel', layout: LINE, paint: { 'line-color': ['case', ['get', 'done'], '#17a34a', '#14213a'], 'line-width': doneWidth(0) } },
+    { id: 'street-name', type: 'symbol', ...SRC, 'source-layer': 'transportation_name', minzoom: 14, filter: ['has', 'name'], layout: { 'symbol-placement': 'line', 'text-field': NAME, 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 18, 16], 'symbol-spacing': 320 }, paint: { 'text-color': '#33415f', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } },
+    { id: 'water-name', type: 'symbol', ...SRC, 'source-layer': 'water_name', layout: { 'text-field': NAME, 'text-font': ['Noto Sans Italic'], 'text-size': 14 }, paint: { 'text-color': '#2c74a8', 'text-halo-color': '#d9eefb', 'text-halo-width': 1.5 } },
+    { id: 'place', type: 'symbol', ...SRC, 'source-layer': 'place', maxzoom: 15.5, filter: cls('city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood'), layout: { 'text-field': NAME, 'text-font': ['Noto Sans Bold'], 'text-size': ['match', ['get', 'class'], 'city', 22, 'town', 17, 'suburb', 16, 13], 'text-max-width': 7 }, paint: { 'text-color': '#14213a', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } },
+  ],
+};
+const start = (query.get('at') || '').split(',').map(Number);
+const map = new maplibregl.Map({
+  container: 'map', style, center: start.length === 2 && start.every(Number.isFinite) ? [start[1], start[0]] : [17.11, 48.147], zoom: start.length === 2 ? 17 : 12.5,
+  minZoom: 10, maxZoom: 19.5, maxBounds: [[16.8, 47.93], [17.45, 48.36]], attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 150,
+});
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+const dot = document.createElement('div'); dot.id = 'me';
+const me = new maplibregl.Marker({ element: dot });
+map.on('dragstart', () => { follow = false; $('center').hidden = !pos; });
+const padding = () => ({ bottom: $('sheet').offsetHeight, top: 60, left: 0, right: 0 });
+$('center').onclick = () => { follow = true; $('center').hidden = true; if (pos) map.easeTo({ center: [pos.at[1], pos.at[0]], zoom: Math.max(map.getZoom(), 17), padding: padding() }); };
+
+const line = (pts, properties, id) => ({ type: 'Feature', id, properties, geometry: { type: 'LineString', coordinates: pts.map(p => [p[1], p[0]]) } });
+const setData = (id, features) => ready && map.getSource(id).setData({ type: 'FeatureCollection', features });
+const drawDone = () => setData('done', visits.flatMap(v => (v.lines || []).map(l => line(l, { road: v.road ?? !!v.name }))));
+map.on('load', () => {
+  ready = true;
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  drawDone(); drawSegs(); loadTiles(); render();
+});
+map.on('moveend', () => loadTiles());
+
+/* ===== Úseky Bratislavy ===== */
+const tiles = new Map();           // kľúč -> 'loading' | 'ok'
+let dataErr = false;
+const tileKey = (lat, lon) => Math.floor(lat / DY) + '_' + Math.floor(lon / DX);
+async function getJson(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function loadTiles() {
+  try { index ||= await getJson(DATA + 'index.json'); } catch { dataErr = true; return render(); }
+  const want = new Set(), have = new Set(index.tiles);
+  if (pos) for (const y of [-1, 0, 1]) for (const x of [-1, 0, 1]) want.add(tileKey(pos.at[0] + y * DY, pos.at[1] + x * DX));
+  if (ready && map.getZoom() >= MIN_ZOOM) {
+    const b = map.getBounds();
+    for (let y = Math.floor(b.getSouth() / DY) - 0; y <= Math.floor(b.getNorth() / DY); y++) for (let x = Math.floor(b.getWest() / DX); x <= Math.floor(b.getEast() / DX); x++) want.add(y + '_' + x);
+  }
+  const list = [...want].filter(k => have.has(k) && !tiles.has(k));
+  if (!list.length) return;
+  list.forEach(k => tiles.set(k, 'loading'));
+  let bad = false;
+  await Promise.all(list.map(async k => {
+    try { addSegs(await getJson(DATA + 't/' + k + '.json')); tiles.set(k, 'ok'); } catch { tiles.delete(k); bad = true; }
+  }));
+  dataErr = bad;
+  drawSegs(); render();
+}
+function addSegs(list) {
+  let old = false;
+  for (const [id, name, type, near, flat] of list) if (!segs.has(id)) {
+    const pts = []; let a = 0, b = 0;
+    for (let i = 0; i < flat.length; i += 2) pts.push([(a += flat[i]) / 1e6, (b += flat[i + 1]) / 1e6]);
+    const len = lineLen(pts), kind = index.types[type], s = { id, name, type: kind, road: kind === 'road' || kind === 'pedestrian', near, pts, len, mid: pointAt(pts, len / 2) };
+    s.probe = [pointAt(pts, len / 4), s.mid, pointAt(pts, len * 3 / 4)];
+    s.done = isDone(s);
+    // Najstaršie začekovania poznali len bod, doplním im celý úsek, aby sa rátali do percent.
+    if (s.done) for (const v of visits) if (!v.lines && v.name === name && distLine([v.lat, v.lon], pts) < 35) { v.lines = [pts]; v.len = Math.round(len); old = true; }
+    segs.set(id, s);
+  }
+  if (old) { write(KEY, visits); drawDone(); }
+}
+let nearIds = new Set();
+function drawSegs() {
+  if (!ready) return;
+  setData('segs', [...segs.values()].map(s => line(s.pts, { road: s.road }, s.id)));
+  for (const s of segs.values()) if (s.done) map.setFeatureState({ source: 'segs', id: s.id }, { done: true });
+}
+const label = s => s.name || (KIND[s.type] || 'Chodník') + (s.near ? ' pri: ' + s.near : '');
+map.on('click', e => {
+  const box = [[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], at = [e.lngLat.lat, e.lngLat.lng];
+  const hit = map.getZoom() < MIN_ZOOM ? [] : [...new Set(map.queryRenderedFeatures(box, { layers: ['seg'] }).map(f => f.id))].map(id => segs.get(id)).filter(Boolean);
+  const s = hit.sort((a, b) => distLine(at, a.pts) - distLine(at, b.pts))[0];
+  if (TEST && (!s || !pos || distLine(pos.at, s.pts) > reach())) return moveTo(at[0], at[1], 5, Date.now());
+  if (s) { picked = s; fresh = null; checkIn(s); }
+});
+
+/* ===== Percentá a tabule ===== */
+function progress(name) {          // {p, have, all}; celková dĺžka ulice je v index.json
+  const all = index?.streets[name];
+  if (!all) return null;
+  const have = Math.min(all, visits.filter(v => v.name === name).reduce((l, v) => l + (v.lines || []).reduce((x, y) => x + lineLen(y), 0), 0)), x = have / all * 100;
+  return { p: x >= 98 ? 100 : x > 0 ? Math.max(1, Math.floor(x)) : 0, have, all };
+}
+function plate(name, c) {
+  const d = document.createElement('div'); d.className = 'plate ' + c; d.textContent = name;
+  // Na tabuli býva „ULICA“, v mape často nie. Dopĺňam ju len k menám typu Dlhá, Mamateyova, Tolstého.
+  if (/(á|[ée]ho)$|^\S+a$/i.test(name) && !/ulica|námestie|nábrežie|cesta|trieda|most|sad/i.test(name)) { const u = document.createElement('small'); u.textContent = 'ulica'; d.append(u); }
+  return d;
+}
+function makeSign(name, p) {
+  const d = document.createElement('div'), top = plate(name, 'full-part');
+  d.className = 'sign'; top.style.setProperty('--p', p + '%'); top.setAttribute('aria-hidden', 'true');
+  d.append(plate(name, 'empty'), top);
+  return d;
+}
+
+/* ===== Stav a vykreslenie ===== */
+const reach = () => REACH + Math.min(pos.acc, ACC_BONUS);
+const gpsGood = () => pos && pos.acc <= MAX_ACC && Date.now() - pos.t < MAX_AGE;
+let selSig = '';
+function render() {
+  const near = pos ? [...segs.values()].filter(s => s === picked || dist(pos.at, s.mid) < 700).map(s => ({ s, d: distLine(pos.at, s.pts) })).sort((a, b) => a.d - b.d) : [];
+  const good = gpsGood(), here = near.filter(x => x.d <= reach());
+  $('count').textContent = plural(visits.length);
+  $('gps').className = !pos ? '' : good ? 'ok' : 'bad';
+  $('gps').textContent = TEST ? 'Test bez GPS' : !pos ? 'Čakám na GPS' : 'GPS ± ' + Math.round(pos.acc) + ' m';
+
+  let cur = picked && near.find(x => x.s === picked);
+  if (!cur) { picked = null; cur = here.find(x => !x.s.done) || here[0]; }
+  if (ready) {
+    const ids = new Set(good ? here.map(x => x.s.id) : []);
+    for (const id of nearIds) if (!ids.has(id)) map.setFeatureState({ source: 'segs', id }, { near: false });
+    for (const id of ids) map.setFeatureState({ source: 'segs', id }, { near: true });
+    nearIds = ids;
+    const sig = cur ? cur.s.id + '|' + cur.s.done : '';
+    if (sig !== selSig) { selSig = sig; setData('sel', cur ? [line(cur.s.pts, { road: cur.s.road, done: cur.s.done })] : []); }
+  }
+
+  $('sign').hidden = !cur;
+  if (cur) {
+    const pr = cur.s.name ? progress(cur.s.name) : null, sig = [cur.s.id, cur.s.done, pr?.p].join('|');
+    if ($('sign').dataset.sig !== sig) {
+      $('sign').dataset.sig = sig;
+      const row = document.createElement('div'), a = document.createElement('span'); row.className = 'stat';
+      a.textContent = `tento úsek ${Math.round(cur.s.len)} m`; row.append(a);
+      if (pr) { const b = document.createElement('b'); b.textContent = pr.p + ' %'; row.append(b); }
+      let head;
+      if (cur.s.name) head = makeSign(cur.s.name, pr ? pr.p : 0);
+      else { head = document.createElement('div'); head.className = 'plain' + (cur.s.done ? ' done' : ''); head.textContent = label(cur.s); }
+      $('sign').replaceChildren(head, row);
+    }
+  }
+  const can = good && cur && !cur.s.done && cur.d <= reach();
+  $('cta').hidden = !can;
+  target = can ? cur.s : null;
+  $('msg').textContent =
+    !pos ? (TEST ? 'Priblíž mapu a ťukni na miesto, kde akože stojíš.' : 'Hľadám tvoju polohu…')
+    : cur && fresh === cur.s ? 'Začekované. Kam ďalej?'
+    : cur && cur.s.done ? 'Tento úsek už máš.'
+    : !good ? (pos.acc > MAX_ACC ? `GPS má nepresnosť ${Math.round(pos.acc)} m, treba najviac ${MAX_ACC} m. Skús otvorené miesto, ďalej od budov.` : 'GPS dlho neposlala novú polohu, pýtam si ju znova…')
+    : can ? 'Si na mieste. Ťukni na úsek v mape alebo na tlačidlo.'
+    : cur ? `Ešte ho nemáš. Je ${Math.round(cur.d)} m od teba, treba byť do ${Math.round(reach())} m.`
+    : near.length ? `Najbližšie: ${label(near[0].s)}, ${Math.round(near[0].d)} m. Treba byť do ${Math.round(reach())} m.`
+    : dataErr ? 'Mapa úsekov sa nenačítala. Skontroluj internet, skúsim to znova.'
+    : !index || [...tiles.values()].includes('loading') ? 'Načítavam ulice v okolí…'
+    : 'V okolí nie je žiadna ulica z Bratislavy. Hra funguje len v nej.';
+  const seen = new Set(cur ? [label(cur.s)] : []);
+  const rest = (good ? here : []).filter(x => !x.s.done && !seen.has(label(x.s)) && seen.add(label(x.s))).slice(0, 3);
+  const sig = rest.map(x => x.s.id).join();        // tlačidlá nemeniť pod prstom
+  if ($('others').dataset.sig !== sig) {
+    $('others').dataset.sig = sig;
+    $('others').replaceChildren(...rest.map(x => {
+      const b = document.createElement('button'); b.textContent = label(x.s);
+      b.onclick = () => { picked = x.s; fresh = null; render(); }; return b;
+    }));
+  }
+  document.body.style.setProperty('--sheet', $('sheet').offsetHeight + 'px');
+}
+
+function circle(at, r) {
+  const k = M * Math.cos(at[0] * Math.PI / 180), ring = [];
+  for (let i = 0; i <= 48; i++) ring.push([at[1] + r * Math.cos(i / 24 * Math.PI) / k, at[0] + r * Math.sin(i / 24 * Math.PI) / M]);
+  return [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }];
+}
+function moveTo(lat, lon, acc, t) {
+  const first = !pos;
+  if (pos && dist(pos.at, [lat, lon]) > 5) {
+    if (fresh || picked?.done) picked = null;      // po odchode ponúkni nový úsek
+    fresh = null;
+  }
+  pos = { at: [lat, lon], acc, t };
+  me.setLngLat([lon, lat]).addTo(map); setData('acc', circle(pos.at, acc));
+  loadTiles(); render();
+  if (first) map.jumpTo({ center: [lon, lat], zoom: 17, padding: padding() });
+  else if (follow) map.easeTo({ center: [lon, lat], padding: padding(), duration: 500 });
+}
+
+$('check').onclick = () => target && checkIn(target);
+function checkIn(s) {              // ťuknutie na úsek v mape alebo na tlačidlo
+  if (!gpsGood() || s.done || distLine(pos.at, s.pts) > reach()) return render();   // overí sa v momente ťuknutia
+  // Druhý jazdný pruh tej istej ulice vedie súbežne, započíta sa spolu.
+  const twins = s.road && s.name ? [...segs.values()].filter(x => x !== s && !x.done && x.road && x.name === s.name && x.probe.every(p => {
+    const d = distLine(p, s.pts); return d < 35 && d < dist(p, s.pts[0]) - 1 && d < dist(p, s.pts.at(-1)) - 1;
+  })) : [];
+  const next = [{ name: s.name, label: label(s), road: s.road, len: Math.round(s.len), lat: s.mid[0], lon: s.mid[1], t: Date.now(), lines: [s, ...twins].map(x => x.pts.map(p => p.map(c => +c.toFixed(6)))) }, ...visits];
+  if (!write(KEY, next)) { $('msg').textContent = 'Prehliadač nedovolil uložiť postup (anonymný režim alebo plná pamäť).'; return; }
+  visits = next; picked = fresh = s;
+  for (const x of [s, ...twins]) { x.done = true; if (ready) map.setFeatureState({ source: 'segs', id: x.id }, { done: true }); }
+  drawDone(); navigator.vibrate?.(60); render();
+}
+
+/* ===== Album ===== */
+$('count').onclick = () => {
+  const n = new Map();             // ulice zo začekovaných úsekov, najnovšie hore
+  for (const v of visits) if (v.name) n.set(v.name, (n.get(v.name) || 0) + 1);
+  $('signs').replaceChildren(...[...n].map(([name, k]) => {
+    const pr = progress(name), box = document.createElement('div'), row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b');
+    row.className = 'stat';
+    a.textContent = plural(k) + (pr ? ` · ${metres(pr.have)} z ${metres(pr.all)}` : '');
+    b.textContent = pr ? pr.p + ' %' : '';
+    row.append(a, b); box.append(makeSign(name, pr ? pr.p : 0), row); return box;
+  }));
+  const p = visits.filter(v => !v.name);
+  $('paths').hidden = !p.length;
+  $('paths').textContent = `Chodníky a cestičky bez mena: ${plural(p.length)}, ${metres(p.reduce((l, v) => l + (v.len || 0), 0))}`;
+  if (!visits.length) $('signs').textContent = 'Zatiaľ nič. Prvý úsek čaká vonku.';
+  $('album').hidden = false; $('close').focus();
+};
+$('close').onclick = () => { $('album').hidden = true; $('count').focus(); };
+
+/* ===== GPS ===== */
+const fail = t => { $('intro').hidden = false; $('err').hidden = false; $('err').textContent = t; $('go').disabled = false; };
+let watch = null, asking = false;
+function startGps() {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = navigator.geolocation.watchPosition(
+    p => { $('intro').hidden = true; moveTo(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp); },
+    e => {
+      if (e.code === 1) fail('Bez polohy sa hrať nedá. Povoľ ju pre túto stránku v nastaveniach prehliadača a skús to znova.');
+      else if (!pos) fail('Telefón teraz nevie určiť polohu. Skontroluj, či je GPS zapnutá, a skús to vonku.');
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+function refreshGps() {            // watchPosition pri státí často nič neposiela
+  if (asking || Date.now() - pos.t < REFRESH) return;
+  asking = true;
+  navigator.geolocation.getCurrentPosition(
+    p => { asking = false; moveTo(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp); },
+    () => { asking = false; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+$('go').onclick = () => {
+  $('err').hidden = true;
+  if (TEST) { $('intro').hidden = true; return render(); }
+  if (!window.isSecureContext) return fail('Prehliadač dá polohu len stránke na https://. Otvor hru cez https.');
+  if (!navigator.geolocation) return fail('Tento prehliadač nepodporuje určenie polohy.');
+  $('go').disabled = true; $('intro').hidden = true; startGps();
+};
+setInterval(() => {
+  if (!pos) return;
+  if (TEST) pos.t = Date.now(); else if (!document.hidden) refreshGps();
+  if (dataErr) loadTiles();
+  render();
+}, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) startGps(); });
+if (TEST) $('go').textContent = 'Testovať bez GPS';
+render();
+}
+</script>
+</body>
+</html>
