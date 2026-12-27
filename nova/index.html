@@ -153,7 +153,9 @@ const isDone = s => visits.some(v => v.name === s.name && dist([v.lat, v.lon], s
   : distLine([v.lat, v.lon], s.pts) < 35));
 
 /* ===== Mapa ===== */
-if (!window.maplibregl) { $('err').hidden = false; $('err').textContent = 'Mapová knižnica sa nenačítala. Skontroluj internet a obnov stránku.'; $('go').disabled = true; throw new Error('MapLibre'); }
+const stop = t => { $('err').hidden = false; $('err').textContent = t; $('go').disabled = true; throw new Error(t); };
+if (!window.maplibregl) stop('Mapová knižnica sa nenačítala. Skontroluj internet a obnov stránku.');
+if (!document.createElement('canvas').getContext('webgl2')) stop('Tento prehliadač nevie zobraziť mapu (chýba WebGL). Skús iný alebo ho aktualizuj.');
 const zoomed = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
 const SRC = { source: 'omt' }, cls = (...c) => ['match', ['get', 'class'], c, true, false];
 const LINE = { 'line-cap': 'round', 'line-join': 'round' };
