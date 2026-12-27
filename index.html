@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- OSM dlaždice aj Overpass vyžadujú hlavičku Referer -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Uličník</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<style>
+:root{--blue:#12408f;--deep:#0b2a61;--sun:#ffc21a;--ink:#14213a;--paper:#fff;--mute:#55617a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:500 17px/1.4 "Barlow Semi Condensed",system-ui,sans-serif;color:var(--ink);background:#dfe3ea;overflow:hidden}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:48px;border-radius:10px}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+[hidden]{display:none!important}
+#map{position:fixed;inset:0}
+.leaflet-tile-pane{filter:grayscale(.85) contrast(.92) brightness(1.04)}
+.leaflet-container{font:inherit}
+.leaflet-control-attribution{font-size:12px}
+.leaflet-bottom{bottom:var(--sheet,170px)}
+
+#top{position:fixed;z-index:1000;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+#top>*{pointer-events:auto;box-shadow:0 2px 10px #0b2a6140}
+#count{background:var(--blue);color:#fff;padding:0 16px;font-weight:700}
+#gps{background:var(--paper);padding:0 14px;border-radius:10px;display:flex;align-items:center;gap:8px;min-height:48px}
+#gps::before{content:"";width:11px;height:11px;border-radius:50%;background:#b8bfcc}
+#gps.ok::before{background:#1c8f4d}#gps.bad::before{background:#d4351c}
+#center{position:fixed;z-index:1000;right:12px;bottom:calc(var(--sheet,170px) + 34px);background:var(--paper);padding:0 16px;box-shadow:0 2px 10px #0b2a6140}
+
+#sheet{position:fixed;z-index:1000;left:0;right:0;bottom:0;background:var(--paper);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0b2a6133}
+#sheet>div{max-width:560px;margin:auto}
+#msg{margin:8px 0 0;color:var(--mute)}
+.sign{display:block;width:100%;background:var(--blue);color:#fff;border-radius:8px;padding:12px 16px;text-align:center;font-weight:700;font-size:25px;line-height:1.15;box-shadow:inset 0 0 0 3px var(--blue),inset 0 0 0 5px #fff;overflow-wrap:anywhere}
+.sign small{display:block;font-size:15px;font-weight:500;margin-top:3px}
+#cta{display:grid;gap:10px;margin-top:10px}
+#cta button{background:var(--sun);color:var(--ink);font-weight:700;font-size:19px;padding:10px 16px}
+#others{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#others button{background:#e8edf6;padding:0 14px}
+.sign.done{background:#137a39;box-shadow:inset 0 0 0 3px #137a39,inset 0 0 0 5px #fff}
+.pop{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{0%{transform:scale(.8) rotate(-3deg)}100%{transform:none}}
+
+.full{position:fixed;inset:0;z-index:2000;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+.full>div{max-width:520px;margin:auto}
+#intro{background:var(--blue);color:#fff;display:grid;align-items:center}
+#intro h1{font-size:50px;line-height:1.05;text-align:center;margin:0 0 22px;padding:26px 10px;border:4px solid #fff;border-radius:14px}
+#intro p{font-size:19px;margin:0 0 14px}
+#intro .fine{font-size:15px;color:#d5e0f6}
+#go{width:100%;background:var(--sun);color:var(--ink);font-weight:700;font-size:20px;margin:8px 0 18px}
+#err{background:#fff;color:#9c1f0c;border-radius:10px;padding:12px 14px}
+#album{background:#dfe3ea}
+#album header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+#album h2{margin:0;font-size:30px}
+#album header button{background:var(--paper);padding:0 18px}
+#signs{display:grid;gap:12px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top"><button id="count">0 ulíc</button><div id="gps" role="status">Čakám na GPS</div></div>
+<button id="center" hidden>Kde som</button>
+<section id="sheet"><div>
+  <div id="sign" class="sign" hidden></div>
+  <p id="msg">Hľadám tvoju polohu…</p>
+  <div id="cta" hidden><button id="check">Začekovať ulicu</button></div>
+  <div id="others"></div>
+</div></section>
+
+<div id="album" class="full" hidden><div>
+  <header><h2>Moje ulice</h2><button id="close">Zavrieť</button></header>
+  <div id="signs"></div>
+</div></div>
+
+<div id="intro" class="full"><div>
+  <h1>Uličník</h1>
+  <p>Choď von, príď na ulicu, kde si ešte nebol, a začekuj ju. Čekovať sa dá, len keď na nej naozaj stojíš.</p>
+  <button id="go">Zapnúť GPS a hrať</button>
+  <p id="err" hidden></p>
+  <p class="fine">Približná poloha sa posiela službe Overpass (názvy ulíc) a mapa sa sťahuje z OpenStreetMap. Začekované ulice ostávajú len v tomto prehliadači.</p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<script>
+{
+/* ===== Nastavenia hry ===== */
+const REACH = 30;          // m – ako blízko ulice musím stáť
+const MAX_ACC = 40;        // m – horšia presnosť GPS = čekovať sa nedá
+const MAX_AGE = 30000;     // ms – staršia poloha neplatí
+const LOAD_R = 700;        // m – okruh, v ktorom sťahujem ulice
+const RELOAD = 350;        // m – po takom posune stiahnem ďalšie
+const SAME = 3000;         // m – rovnaký názov ďalej než toto = iná ulica (iná obec)
+const CACHE_DAYS = 30, CACHE_MAX = 12, RETRY = 20000;
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const ROADS = 'primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|footway|steps|path|cycleway|service';
+
+/* ?test=1 : polohu určuje ťuknutie do mapy, postup sa ukladá zvlášť */
+const TEST = new URLSearchParams(location.search).get('test') === '1';
+const KEY = TEST ? 'ulicnik.test.visits' : 'ulicnik.visits', CKEY = 'ulicnik.cells';
+
+const $ = id => document.getElementById(id);
+const read = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const plural = n => n + (n === 1 ? ' ulica' : n > 1 && n < 5 ? ' ulice' : ' ulíc');
+
+let visits = read(KEY);            // {name, lat, lon, t}
+let cells = read(CKEY).filter(c => Date.now() - c.t < CACHE_DAYS * 864e5);
+const ways = new Map();            // id -> {name, pts, line}
+let pos = null, picked = null, follow = true, loading = false, lastTry = 0, netErr = false, fresh = '';
+
+/* ===== Geometria ===== */
+const M = 111320;
+const dist = (a, b) => Math.hypot((a[0] - b[0]) * M, (a[1] - b[1]) * M * Math.cos(a[0] * Math.PI / 180));
+function distLine(p, pts) {        // vzdialenosť bodu od lomenej čiary v metroch
+  const k = M * Math.cos(p[0] * Math.PI / 180);
+  const q = pts.map(c => [(c[1] - p[1]) * k, (c[0] - p[0]) * M]);
+  let best = Math.hypot(...q[0]);
+  for (let i = 1; i < q.length; i++) {
+    const [ax, ay] = q[i - 1], dx = q[i][0] - ax, dy = q[i][1] - ay, l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+const isDone = w => visits.some(v => v.name === w.name && distLine([v.lat, v.lon], w.pts) < SAME);
+
+/* ===== Mapa ===== */
+if (!window.L) { $('err').hidden = false; $('err').textContent = 'Mapová knižnica sa nenačítala. Skontroluj internet a obnov stránku.'; $('go').disabled = true; throw new Error('Leaflet'); }
+const map = L.map('map', { zoomControl: false, renderer: L.canvas({ tolerance: 12, padding: .3 }) }).setView([48.7, 19.5], 7);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+const ring = L.circle([0, 0], { radius: 1, color: '#12408f', weight: 1, fillOpacity: .1, interactive: false });
+const me = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#12408f', fillOpacity: 1, interactive: false });
+map.on('dragstart', () => { follow = false; $('center').hidden = !pos; });
+$('center').onclick = () => { follow = true; $('center').hidden = true; if (pos) map.setView(pos.at, Math.max(map.getZoom(), 17)); };
+
+/* ===== Ulice z OpenStreetMap ===== */
+function addWays(list) {
+  for (const w of list) if (!ways.has(w.id)) {
+    w.line = L.polyline(w.pts, { bubblingMouseEvents: TEST }).addTo(map).on('click', () => { picked = w.name; fresh = ''; checkIn(w.name); });
+    ways.set(w.id, w);
+  }
+}
+async function loadStreets() {
+  const hit = cells.find(c => dist(c.at, pos.at) < RELOAD);
+  if (hit) { netErr = false; if (!hit.used) { hit.used = true; addWays(hit.ways.map(w => ({ ...w }))); } return; }
+  if (loading || Date.now() - lastTry < RETRY) return;
+  loading = true; lastTry = Date.now();
+  const at = pos.at.map(x => +x.toFixed(3));      // zaokrúhlené, presná poloha neodchádza
+  const q = `[out:json][timeout:20];way(around:${LOAD_R},${at})[highway~"^(${ROADS})$"][name];out tags geom;`;
+  let ok = false;
+  for (const url of OVERPASS) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25000);
+    try {
+      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: stop.signal });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j.remark && !j.elements.length) continue; // Overpass takto hlási vypršanie času
+      const list = j.elements.filter(e => e.geometry).map(e => ({ id: e.id, name: e.tags.name, pts: e.geometry.map(g => [+g.lat.toFixed(5), +g.lon.toFixed(5)]) }));
+      cells = [{ at, t: Date.now(), ways: list }, ...cells].slice(0, CACHE_MAX);
+      write(CKEY, cells.map(({ at, t, ways }) => ({ at, t, ways })));
+      cells[0].used = true; addWays(list.map(w => ({ ...w })));
+      ok = true; break;
+    } catch { } finally { clearTimeout(timer); }
+  }
+  loading = false; netErr = !ok; render();
+}
+
+/* ===== Stav a vykreslenie ===== */
+function nearby() {                // názov -> najbližšia vzdialenosť
+  const m = new Map();
+  if (pos) for (const w of ways.values()) { const d = distLine(pos.at, w.pts); if (d < (m.get(w.name)?.d ?? 1e9)) m.set(w.name, { name: w.name, d, w }); }
+  return [...m.values()].sort((a, b) => a.d - b.d);
+}
+const gpsGood = () => pos && pos.acc <= MAX_ACC && Date.now() - pos.t < MAX_AGE;
+
+function render() {
+  const near = nearby(), good = gpsGood(), here = near.filter(s => s.d <= REACH);
+  for (const s of near) s.done = isDone(s.w);
+  $('count').textContent = plural(visits.length);
+  $('gps').className = !pos ? '' : good ? 'ok' : 'bad';
+  $('gps').textContent = TEST ? 'Test bez GPS' : !pos ? 'Čakám na GPS' : 'GPS ± ' + Math.round(pos.acc) + ' m';
+
+  const open = new Set(good ? here.filter(s => !s.done).map(s => s.name) : []);
+  for (const w of ways.values()) {
+    const s = isDone(w) ? { color: '#17a34a', weight: 8, opacity: .95, dashArray: null }
+      : open.has(w.name) ? { color: '#4b5568', weight: 10, opacity: .95, dashArray: null }
+      : { color: '#5d6880', weight: 4, opacity: .6, dashArray: '2 8' };
+    w.line.setStyle(s);
+  }
+
+  let cur = near.find(s => s.name === picked);
+  if (!cur) { picked = null; cur = here.find(s => !s.done) || here[0]; }
+  $('sign').hidden = !cur;
+  if (cur) $('sign').textContent = cur.name;
+  $('sign').classList.toggle('pop', !!cur && fresh === cur.name);
+  $('sign').classList.toggle('done', !!cur && cur.done);
+  const can = good && cur && !cur.done && cur.d <= REACH;
+  $('cta').hidden = !can;
+  $('check').dataset.name = can ? cur.name : '';
+  $('msg').textContent =
+    !pos ? (TEST ? 'Priblíž mapu a ťukni na miesto, kde akože stojíš.' : 'Hľadám tvoju polohu…')
+    : cur && fresh === cur.name ? 'Začekovaná. Kam ďalej?'
+    : cur && cur.done ? 'Túto ulicu už máš.'
+    : !good ? 'GPS je teraz nepresná alebo stará. Skús otvorené miesto, ďalej od budov.'
+    : can ? 'Si na mieste. Ťukni na sivú ulicu alebo na tlačidlo.'
+    : cur ? `Ešte ju nemáš. Je ${Math.round(cur.d)} m od teba.`
+    : loading ? 'Načítavam ulice v okolí…'
+    : netErr ? 'Ulice sa nepodarilo načítať. O chvíľu to skúsim znova.'
+    : near.length && near[0].d < LOAD_R ? `Najbližšia ulica: ${near[0].name}, ${Math.round(near[0].d)} m.`
+    : 'V okolí nie je v mape žiadna pomenovaná ulica.';
+  $('others').replaceChildren(...(good ? here : []).filter(s => s !== cur && !s.done).slice(0, 4).map(s => {
+    const b = document.createElement('button'); b.textContent = s.name;
+    b.onclick = () => { picked = s.name; fresh = ''; render(); }; return b;
+  }));
+  document.body.style.setProperty('--sheet', $('sheet').offsetHeight + 'px');
+}
+
+function moveTo(lat, lon, acc, t) {
+  const first = !pos;
+  if (pos && dist(pos.at, [lat, lon]) > 5) {
+    const p = nearby().find(s => s.name === picked);
+    if (fresh || !p || isDone(p.w)) picked = null;   // po odchode ponúkni novú ulicu
+    fresh = '';
+  }
+  pos = { at: [lat, lon], acc, t };
+  me.setLatLng(pos.at).addTo(map); ring.setLatLng(pos.at).setRadius(acc).addTo(map);
+  if (first) map.setView(pos.at, 17); else if (follow) map.panTo(pos.at);
+  loadStreets(); render();
+}
+
+$('check').onclick = () => checkIn($('check').dataset.name);
+function checkIn(name) {           // ťuknutie na ulicu v mape alebo na tlačidlo
+  const s = nearby().find(x => x.name === name);
+  if (!s || !gpsGood() || s.d > REACH || isDone(s.w)) return render();   // overí sa ešte raz v momente ťuknutia
+  const next = [{ name: s.name, lat: pos.at[0], lon: pos.at[1], t: Date.now() }, ...visits];
+  if (!write(KEY, next)) { $('msg').textContent = 'Prehliadač nedovolil uložiť postup (anonymný režim alebo plná pamäť).'; return; }
+  visits = next; picked = fresh = s.name;
+  navigator.vibrate?.(60);
+  render();
+}
+
+/* ===== Album ===== */
+$('count').onclick = () => {
+  $('signs').replaceChildren(...visits.map(v => {
+    const d = document.createElement('div'), s = document.createElement('small');
+    d.className = 'sign done'; d.textContent = v.name;
+    s.textContent = new Date(v.t).toLocaleString('sk-SK', { dateStyle: 'medium', timeStyle: 'short' });
+    d.append(s); return d;
+  }));
+  if (!visits.length) $('signs').textContent = 'Zatiaľ nič. Prvá ulica čaká vonku.';
+  $('album').hidden = false; $('close').focus();
+};
+$('close').onclick = () => { $('album').hidden = true; $('count').focus(); };
+
+/* ===== GPS ===== */
+const fail = t => { $('intro').hidden = false; $('err').hidden = false; $('err').textContent = t; $('go').disabled = false; };
+let watch = null;
+function startGps() {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = navigator.geolocation.watchPosition(
+    p => { $('intro').hidden = true; moveTo(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp); },
+    e => {
+      if (e.code === 1) fail('Bez polohy sa hrať nedá. Povoľ ju pre túto stránku v nastaveniach prehliadača a skús to znova.');
+      else if (!pos) fail('Telefón teraz nevie určiť polohu. Skontroluj, či je GPS zapnutá, a skús to vonku.');
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+$('go').onclick = () => {
+  $('err').hidden = true;
+  if (TEST) { $('intro').hidden = true; map.on('click', e => moveTo(e.latlng.lat, e.latlng.lng, 5, Date.now())); return render(); }
+  if (!window.isSecureContext) return fail('Prehliadač dá polohu len stránke na https://. Otvor hru cez https.');
+  if (!navigator.geolocation) return fail('Tento prehliadač nepodporuje určenie polohy.');
+  $('go').disabled = true; $('intro').hidden = true; startGps();
+};
+setInterval(() => { if (!pos) return; if (TEST) pos.t = Date.now(); loadStreets(); render(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) startGps(); });
+if (TEST) $('go').textContent = 'Testovať bez GPS';
+render();
+}
+</script>
+</body>
+</html>
