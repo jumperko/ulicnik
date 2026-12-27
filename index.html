@@ -88,9 +88,11 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 <script>
 {
 /* ===== Nastavenia hry ===== */
-const REACH = 30;          // m – ako blízko ulice musím stáť
-const MAX_ACC = 40;        // m – horšia presnosť GPS = čekovať sa nedá
-const MAX_AGE = 30000;     // ms – staršia poloha neplatí
+const REACH = 30;          // m – ako blízko ulice musím stáť pri dokonalej GPS
+const ACC_BONUS = 40;      // m – najviac o toľko sa limit predĺži podľa nepresnosti GPS
+const MAX_ACC = 100;       // m – horšia presnosť GPS = čekovať sa nedá
+const MAX_AGE = 120000;    // ms – staršia poloha neplatí
+const REFRESH = 15000;     // ms – keď stojím a GPS mlčí, vypýtam si polohu znova
 const LOAD_R = 700;        // m – okruh, v ktorom sťahujem ulice
 const RELOAD = 350;        // m – po takom posune stiahnem ďalšie
 const SAME = 3000;         // m – rovnaký názov ďalej než toto = iná ulica (iná obec)
@@ -177,10 +179,11 @@ function nearby() {                // názov -> najbližšia vzdialenosť
   if (pos) for (const w of ways.values()) { const d = distLine(pos.at, w.pts); if (d < (m.get(w.name)?.d ?? 1e9)) m.set(w.name, { name: w.name, d, w }); }
   return [...m.values()].sort((a, b) => a.d - b.d);
 }
+const reach = () => REACH + Math.min(pos.acc, ACC_BONUS);
 const gpsGood = () => pos && pos.acc <= MAX_ACC && Date.now() - pos.t < MAX_AGE;
 
 function render() {
-  const near = nearby(), good = gpsGood(), here = near.filter(s => s.d <= REACH);
+  const near = nearby(), good = gpsGood(), here = near.filter(s => s.d <= reach());
   for (const s of near) s.done = isDone(s.w);
   $('count').textContent = plural(visits.length);
   $('gps').className = !pos ? '' : good ? 'ok' : 'bad';
@@ -200,19 +203,19 @@ function render() {
   if (cur) $('sign').textContent = cur.name;
   $('sign').classList.toggle('pop', !!cur && fresh === cur.name);
   $('sign').classList.toggle('done', !!cur && cur.done);
-  const can = good && cur && !cur.done && cur.d <= REACH;
+  const can = good && cur && !cur.done && cur.d <= reach();
   $('cta').hidden = !can;
   $('check').dataset.name = can ? cur.name : '';
   $('msg').textContent =
     !pos ? (TEST ? 'Priblíž mapu a ťukni na miesto, kde akože stojíš.' : 'Hľadám tvoju polohu…')
     : cur && fresh === cur.name ? 'Začekovaná. Kam ďalej?'
     : cur && cur.done ? 'Túto ulicu už máš.'
-    : !good ? 'GPS je teraz nepresná alebo stará. Skús otvorené miesto, ďalej od budov.'
+    : !good ? (pos.acc > MAX_ACC ? `GPS má nepresnosť ${Math.round(pos.acc)} m, treba najviac ${MAX_ACC} m. Skús otvorené miesto, ďalej od budov.` : 'GPS dlho neposlala novú polohu, pýtam si ju znova…')
     : can ? 'Si na mieste. Ťukni na sivú ulicu alebo na tlačidlo.'
-    : cur ? `Ešte ju nemáš. Je ${Math.round(cur.d)} m od teba.`
+    : cur ? `Ešte ju nemáš. Je ${Math.round(cur.d)} m od teba, treba byť do ${Math.round(reach())} m.`
     : loading ? 'Načítavam ulice v okolí…'
     : netErr ? 'Ulice sa nepodarilo načítať. O chvíľu to skúsim znova.'
-    : near.length && near[0].d < LOAD_R ? `Najbližšia ulica: ${near[0].name}, ${Math.round(near[0].d)} m.`
+    : near.length && near[0].d < LOAD_R ? `Najbližšia ulica: ${near[0].name}, ${Math.round(near[0].d)} m. Treba byť do ${Math.round(reach())} m.`
     : 'V okolí nie je v mape žiadna pomenovaná ulica.';
   $('others').replaceChildren(...(good ? here : []).filter(s => s !== cur && !s.done).slice(0, 4).map(s => {
     const b = document.createElement('button'); b.textContent = s.name;
@@ -237,7 +240,7 @@ function moveTo(lat, lon, acc, t) {
 $('check').onclick = () => checkIn($('check').dataset.name);
 function checkIn(name) {           // ťuknutie na ulicu v mape alebo na tlačidlo
   const s = nearby().find(x => x.name === name);
-  if (!s || !gpsGood() || s.d > REACH || isDone(s.w)) return render();   // overí sa ešte raz v momente ťuknutia
+  if (!s || !gpsGood() || s.d > reach() || isDone(s.w)) return render();   // overí sa ešte raz v momente ťuknutia
   const next = [{ name: s.name, lat: pos.at[0], lon: pos.at[1], t: Date.now() }, ...visits];
   if (!write(KEY, next)) { $('msg').textContent = 'Prehliadač nedovolil uložiť postup (anonymný režim alebo plná pamäť).'; return; }
   visits = next; picked = fresh = s.name;
@@ -277,7 +280,15 @@ $('go').onclick = () => {
   if (!navigator.geolocation) return fail('Tento prehliadač nepodporuje určenie polohy.');
   $('go').disabled = true; $('intro').hidden = true; startGps();
 };
-setInterval(() => { if (!pos) return; if (TEST) pos.t = Date.now(); loadStreets(); render(); }, 5000);
+let asking = false;
+function refreshGps() {            // watchPosition pri státí často nič neposiela
+  if (asking || Date.now() - pos.t < REFRESH) return;
+  asking = true;
+  navigator.geolocation.getCurrentPosition(
+    p => { asking = false; moveTo(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp); },
+    () => { asking = false; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+setInterval(() => { if (!pos) return; if (TEST) pos.t = Date.now(); else if (!document.hidden) refreshGps(); loadStreets(); render(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) startGps(); });
 if (TEST) $('go').textContent = 'Testovať bez GPS';
 render();
