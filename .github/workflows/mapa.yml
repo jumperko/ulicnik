@@ -1,0 +1,25 @@
+# Vyrobí mapu Bratislavy z OpenStreetMap a uloží ju do priečinka data.
+# Spustí sa ručne (Actions → Mapa Bratislavy → Run workflow) alebo keď sa zmení skript.
+name: Mapa Bratislavy
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/mapa.py, .github/workflows/mapa.yml]
+permissions:
+  contents: write
+jobs:
+  mapa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy osmium-tool && pip install --break-system-packages osmium shapely
+      - run: curl -fL --retry 3 -o /tmp/sk.osm.pbf https://download.geofabrik.de/europe/slovakia-latest.osm.pbf
+      - run: osmium extract -b 16.90,47.98,17.33,48.30 -s smart -S types=multipolygon,boundary /tmp/sk.osm.pbf -o /tmp/ba.osm.pbf
+      - run: python3 tools/mapa.py /tmp/ba.osm.pbf data
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Mapa Bratislavy z OpenStreetMap" && git pull --rebase && git push)
